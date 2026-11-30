@@ -2810,15 +2810,17 @@ function rfToday(){ var d=new Date(); return d.getFullYear()+"-"+rfPad(d.getMont
 function rfBlank(store,date){ return {id:"",draft:false,store:store||"",date:date||rfToday(),touch:[],photo:"",photos:[],scores:{},note:"",voc:[],acts:[],vocTag:"",vocSub:"",actType:"",actUrg:"보통",actTarget:""}; }
 function rfSaveDraft(){ try{ if(rf) localStorage.setItem("vmrep-draft",JSON.stringify(rf)); }catch(e){} }
 function rfClearDraft(){ try{ localStorage.removeItem("vmrep-draft"); }catch(e){} }
+function rfHasContent(r){ r=r||rf; return !!(r&&((r.touch||[]).length||(r.photos||[]).length||(r.voc||[]).length||(r.acts||[]).length||r.note||r.photo||Object.keys(r.scores||{}).some(function(k){return r.scores[k];}))); }
+function rfLocalDraft(){ try{ var d=JSON.parse(localStorage.getItem("vmrep-draft")||"null"); if(d){ d.photos=(d.photos||[]).filter(function(x){return x.id;}); } return (d&&d.store&&rfHasContent(d))?d:null; }catch(e){ return null; } }
 function openReportForm(store,date){
   var id=store&&date?store+"|"+date:"";
   var ex=id?appReports.filter(function(w){return w.id===id;})[0]:null;
   var draft=null; try{ draft=JSON.parse(localStorage.getItem("vmrep-draft")||"null"); }catch(e){}
   if(ex && ex.draft && draft && draft.store===ex.store && draft.date===ex.date){ rf=draft; rf.draft=true; rf.id=ex.id; rf.photos=(rf.photos||[]).filter(function(x){return x.id;}); }
   else if(ex){ rf=JSON.parse(JSON.stringify(ex)); rf.photos=rf.photos||[]; rf.vocSub=""; rf.vocTag="";rf.actType="";rf.actUrg="보통";rf.actTarget=""; }
-  else if(draft && (draft.photos=(draft.photos||[]).filter(function(x){return x.id;}),true) && (!store || (draft.store===store&&draft.date===date))){ rf=draft; }
+  else if(store&&date&&draft && (draft.photos=(draft.photos||[]).filter(function(x){return x.id;}),true) && draft.store===store&&draft.date===date){ rf=draft; }
   else rf=rfBlank(store,date);
-  rf._baseTs=ex?(ex.ts||0):0;
+  rf._baseTs=ex?(ex.ts||0):0; rf._k=rf.store+"|"+rf.date;
   renderReportForm();
 }
 function rfChips(list,sel,attr,multi){
@@ -2844,6 +2846,7 @@ function renderReportForm(){
   host.innerHTML='<div class="rf-back" data-rf-close></div><div class="rf-sheet" role="dialog" aria-label="현장 기록">'
     +'<div class="rf-hd"><h3>현장 기록'+(rf.draft?'<span class="rf-draft">작성중</span>':'')+'</h3><button type="button" class="rf-x" data-rf-close aria-label="닫기">×</button></div>'
     +'<div class="rf-body">'
+    +(function(){ if(rf.id||rfHasContent()) return ""; var d=rfLocalDraft(); return d?'<div class="rf-draftbar">작성하던 기록이 있어요 · <b>'+htmlEscape(d.store)+' '+htmlEscape(d.date.slice(5).replace("-","/"))+'</b> <button type="button" class="rf-btn" data-rf-restore style="padding:3px 10px">불러오기</button> <button type="button" class="rf-btn" data-rf-dropdraft style="padding:3px 10px">지우기</button></div>':""; })()
     +'<div class="rf-row"><select id="rf-store">'+storeOpts+'</select><input type="date" id="rf-date" value="'+rf.date+'"></div>'
     +'<h4>① 방문 기록</h4>'
     +'<div class="rf-lbl">터치업 한 것</div><div class="rf-chips">'+rfChips(RF_TOUCH,rf.touch,"data-rf-touch",true)+'</div>'
@@ -3062,7 +3065,7 @@ function rfLoadRemote(){
   return Promise.race([f,t]);
 }
 document.addEventListener("click",function(ev){
-  var t=ev.target.closest&&ev.target.closest("[data-rf],[data-rf-close],[data-rf-touch],[data-rf-score],[data-rf-vtag],[data-rf-vsub],[data-rf-addvoc],[data-rf-delvoc],[data-rf-atype],[data-rf-aurg],[data-rf-atarget],[data-rf-addact],[data-rf-delact],[data-rf-save],[data-rf-tmp],[data-rf-delete],[data-rf-bulk],[data-rf-retry],[data-rf-photo],[data-rf-delphoto],[data-rf-mv]");
+  var t=ev.target.closest&&ev.target.closest("[data-rf],[data-rf-close],[data-rf-touch],[data-rf-score],[data-rf-vtag],[data-rf-vsub],[data-rf-addvoc],[data-rf-delvoc],[data-rf-atype],[data-rf-aurg],[data-rf-atarget],[data-rf-addact],[data-rf-delact],[data-rf-save],[data-rf-tmp],[data-rf-delete],[data-rf-restore],[data-rf-dropdraft],[data-rf-bulk],[data-rf-retry],[data-rf-photo],[data-rf-delphoto],[data-rf-mv]");
   if(!t) return;
   if(t.hasAttribute("data-rf")){ ev.preventDefault(); var v=t.getAttribute("data-rf"); var i=v.lastIndexOf("|"); if(v==="new") openReportForm(); else openReportForm(v.slice(0,i),v.slice(i+1)); return; }
   if(!rf) return;
@@ -3072,6 +3075,8 @@ document.addEventListener("click",function(ev){
   if(t.hasAttribute("data-rf-tmp")){ rfSave(true); return; }
   if(t.hasAttribute("data-rf-delete")){ rfDelete(); return; }
   rfReadInputs();
+  if(t.hasAttribute("data-rf-restore")){ var ld=rfLocalDraft(); if(ld){ var ex2=appReports.filter(function(w){return w.id===ld.store+"|"+ld.date;})[0]; rf=ld; rf.id=ex2?ex2.id:""; rf._baseTs=ex2?(ex2.ts||0):0; rf._k=rf.store+"|"+rf.date; } renderReportForm(); return; }
+  if(t.hasAttribute("data-rf-dropdraft")){ rfClearDraft(); renderReportForm(); return; }
   if(t.hasAttribute("data-rf-bulk")){ rf._pick={phase:t.getAttribute("data-rf-bulk")}; document.getElementById("rf-file").click(); return; }
   if(t.hasAttribute("data-rf-retry")){ rfEnqueue(rf.photos.filter(function(x){return x.err&&x._f;})); rfRerender(); return; }
   if(t.hasAttribute("data-rf-photo")){ var pp=t.getAttribute("data-rf-photo").split("|"); rf._pick={phase:pp[0],slot:pp[1]}; document.getElementById("rf-file").click(); return; }
@@ -3096,6 +3101,14 @@ document.addEventListener("click",function(ev){
   if(atx&&document.getElementById("rf-acttext")&&rf.actType) document.getElementById("rf-acttext").value=atx;
 });
 document.addEventListener("change",function(ev){
+  var sd=ev.target&&(ev.target.id==="rf-store"||ev.target.id==="rf-date")&&rf;
+  if(sd){
+    var ns=(document.getElementById("rf-store")||{}).value||"", nd=(document.getElementById("rf-date")||{}).value||"", nk=ns+"|"+nd;
+    if(nk===rf._k) return;
+    var ok=rf._k.split("|");
+    if(rfHasContent()&&!confirm("매장·날짜를 바꾸면 지금 입력한 내용은 사라져요.\n새 기록으로 시작할까요?")){ rf.store=ok[0]; rf.date=ok[1]; renderReportForm(); return; }
+    rfClearDraft(); openReportForm(ns,nd); return;
+  }
   var sel=ev.target.closest&&ev.target.closest("[data-rf-slot]"); if(!sel||!rf) return;
   var it=rf.photos[+sel.getAttribute("data-rf-slot")]; if(!it) return;
   var old=it.slot, nv=sel.value;
