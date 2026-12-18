@@ -2947,6 +2947,21 @@ function rfRerender(){
   var ev=document.getElementById("rf-voctext"), ea=document.getElementById("rf-acttext");
   if(v&&ev) ev.value=v; if(a&&ea) ea.value=a;
 }
+var rfAS=null;
+function rfAutoSaveSoon(){ clearTimeout(rfAS); rfAS=setTimeout(rfAutoPush,1200); }
+function rfAutoPush(){
+  if(!rf||!rf.store||!rf.date||!WORKLOG_URL||rf.photos.some(function(x){return x.up;})) return;
+  rfReadInputs();
+  var ph=rf.photos.filter(function(x){return x.id;}).map(function(x){return {phase:x.phase,slot:x.slot||"기타",id:x.id,folder:x.folder};});
+  var id=rf.store+"|"+rf.date, base=appReports.filter(function(x){return x.id===id;})[0];
+  if(!ph.length&&!base) return;
+  var final=!!base&&!base.draft, w;
+  if(final) w=Object.assign({},base,{photos:ph,baseTs:rf._baseTs||0,ts:Date.now()});
+  else w={baseTs:rf._baseTs||0,draft:true,id:id,store:rf.store,date:rf.date,touch:rf.touch,photo:rf.photo,photos:ph,note:rf.note,scores:rf.scores,voc:rf.voc,acts:rf.acts,ts:Date.now()};
+  appReports=appReports.filter(function(x){return x.id!==id;}); appReports.push(w);
+  rf.id=id; rf.draft=!final; rf._baseTs=w.ts;
+  rfPush(w); rfRefreshAll();
+}
 function rfPump(){
   while(rfBusy<4&&rfQueue.length){
     var job=rfQueue.shift(); rfBusy++;
@@ -2960,7 +2975,7 @@ function rfPump(){
       }
       attempt().then(function(j){ it.id=j.id; it.folder=j.folder; it.up=false; it.err=false; })
         .catch(function(){ it.err=true; it.up=false; })
-        .then(function(){ rfBusy--; if(rf) rfRerender(); rfPump(); });
+        .then(function(){ rfBusy--; if(rf) rfRerender(); rfPump(); if(!rfBusy&&!rfQueue.length) rfAutoSaveSoon(); });
     })(job);
   }
 }
@@ -3081,9 +3096,9 @@ document.addEventListener("click",function(ev){
   if(t.hasAttribute("data-rf-retry")){ rfEnqueue(rf.photos.filter(function(x){return x.err&&x._f;})); rfRerender(); return; }
   if(t.hasAttribute("data-rf-photo")){ var pp=t.getAttribute("data-rf-photo").split("|"); rf._pick={phase:pp[0],slot:pp[1]}; document.getElementById("rf-file").click(); return; }
   if(t.hasAttribute("data-rf-mv")){ var mp=t.getAttribute("data-rf-mv").split("|"), mi=+mp[0], me=rf.photos[mi], dir=+mp[1];
-    if(me){ var ml=rf.photos.filter(function(x){return x.phase===me.phase&&x.slot===me.slot;}), li=ml.indexOf(me), ot=ml[li+dir]; if(ot){ var oi=rf.photos.indexOf(ot); rf.photos[mi]=ot; rf.photos[oi]=me; } } }
+    if(me){ var ml=rf.photos.filter(function(x){return x.phase===me.phase&&x.slot===me.slot;}), li=ml.indexOf(me), ot=ml[li+dir]; if(ot){ var oi=rf.photos.indexOf(ot); rf.photos[mi]=ot; rf.photos[oi]=me; rfAutoSaveSoon(); } } }
   else if(t.hasAttribute("data-rf-delphoto")){ var di=+t.getAttribute("data-rf-delphoto"), d0=rf.photos[di]; if(d0){ var dl=rf.photos.filter(function(x){return x.phase===d0.phase&&x.slot===d0.slot;}); (rf._gap=rf._gap||{})[d0.phase+"|"+d0.slot]=dl.indexOf(d0); }
-    var dp=rf.photos.splice(di,1)[0]; if(dp&&dp.id&&WORKLOG_URL) fetch(WORKLOG_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"deletePhoto",id:dp.id})}).catch(function(){}); }
+    var dp=rf.photos.splice(di,1)[0]; rfAutoSaveSoon(); if(dp&&dp.id&&WORKLOG_URL) fetch(WORKLOG_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"deletePhoto",id:dp.id})}).catch(function(){}); }
   else if(t.hasAttribute("data-rf-touch")){ var k=t.getAttribute("data-rf-touch"),ix=rf.touch.indexOf(k); if(ix>=0) rf.touch.splice(ix,1); else rf.touch.push(k); }
   else if(t.hasAttribute("data-rf-score")){ var c=t.getAttribute("data-rf-score"),g=t.getAttribute("data-g"); rf.scores[c]=(rf.scores[c]===g)?null:g; }
   else if(t.hasAttribute("data-rf-vtag")){ var vt=t.getAttribute("data-rf-vtag"); rf.vocTag=(rf.vocTag===vt)?"":vt; rf.vocSub=""; }
@@ -3115,7 +3130,7 @@ document.addEventListener("change",function(ev){
   var chain=(!old)||it._a, seen=false;
   if(chain){ rf.photos.forEach(function(x){ if(x===it){ seen=true; return; } if(seen&&x.phase===it.phase&&(!x.slot||x._a)&&x.slot===old){ x.slot=nv; x._a=true; } }); }
   it.slot=nv; it._a=false;
-  rfRerender();
+  rfRerender(); rfAutoSaveSoon();
 });
 document.addEventListener("input",function(ev){ if(rf&&ev.target.closest&&ev.target.closest(".rf-sheet")){ rfReadInputs(); rfSaveDraft(); } });
 (function(){ var b=document.createElement("button"); b.type="button"; b.className="rf-fab"; b.setAttribute("data-rf","new"); b.innerHTML='<i class="ti ti-pencil-plus"></i> 현장 기록'; document.body.appendChild(b); })();
